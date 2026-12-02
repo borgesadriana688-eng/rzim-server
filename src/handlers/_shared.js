@@ -24,6 +24,51 @@
 const crypto = require('crypto');
 const config = require('../../config/default');
 
+
+// --- selo de verificado por UID -------------------------------------------
+// Quem recebe o selo amarelo: lista de UIDs em VERIFIED_UIDS="123,456" (env)
+// ou em data/verified.json (array de uids). O tipo vem de VERIFIED_ROLE:
+//   4 = STREAMER (verificado), 128 = COMPANY, 64 = PERSONAGE, 1 = GM
+// Padrao: 4.
+let _VERIFIED = null;
+function _loadVerified() {
+  if (_VERIFIED) return _VERIFIED;
+  const set = new Set();
+  const raw = process.env.VERIFIED_UIDS || '';
+  raw.split(/[,\s]+/).forEach((x) => {
+    const n = Number(x);
+    if (Number.isFinite(n) && n > 0) set.add(n);
+  });
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const arq = path.join(__dirname, '../../data/verified.json');
+    if (fs.existsSync(arq)) {
+      const arr = JSON.parse(fs.readFileSync(arq, 'utf8'));
+      if (Array.isArray(arr)) {
+        arr.forEach((x) => {
+          const n = Number(x);
+          if (Number.isFinite(n) && n > 0) set.add(n);
+        });
+      }
+    }
+  } catch (e) {
+    // lista por arquivo e opcional: se falhar, segue so com a env
+  }
+  _VERIFIED = set;
+  return set;
+}
+
+function isVerified(uid) {
+  const n = Number(uid) || 0;
+  return n > 0 && _loadVerified().has(n);
+}
+
+function verifiedRole(uid) {
+  if (!isVerified(uid)) return 0;
+  return Number(process.env.VERIFIED_ROLE || 4) || 4;
+}
+
 // --- constants -------------------------------------------------------------
 
 const DEFAULT_REGION = 'BR';
@@ -126,7 +171,7 @@ function buildAccountInfoBasic(acc) {
     clan_name: clan.name || '',
     rank: acc.rank || 1,
     ranking_points: acc.ranking_points || 0,
-    role: acc.role || 0,
+    role: verifiedRole(acc.uid || acc.account_id) || acc.role || 0,
     has_elite_pass: !!acc.elite_pass,
     badge_cnt: acc.ep_badge_count || 999,
     badge_id: acc.ep_badge_id || 1001000021,
@@ -164,7 +209,7 @@ function accountToBasic(acc) {
     clan_name: (acc.clan && acc.clan.name) || '',
     rank: acc.rank || 1,
     ranking_points: acc.ranking_points || 0,
-    role: (acc.clan && acc.clan.role && acc.clan.role !== 'none' ? 1 : 0),
+    role: verifiedRole(acc.uid) || (acc.clan && acc.clan.role && acc.clan.role !== 'none' ? 1 : 0),
     has_elite_pass: !!acc.elite_pass,
     badge_cnt: acc.ep_badge_count || 0,
     badge_id: acc.ep_badge_id || 0,
@@ -284,6 +329,8 @@ module.exports = {
   // response builders
   buildSelectedItems,
   buildAccountInfoBasic,
+  isVerified,
+  verifiedRole,
   accountToBasic,
   accountToPresence,
   selectedProfile,
